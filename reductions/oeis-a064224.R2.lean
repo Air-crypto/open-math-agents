@@ -411,6 +411,139 @@ private theorem length20_large (x y : ℕ) (hy : 56150 ≤ y) :
   exact (long20 (y : ℤ) (2*(x : ℤ)+1) hiy hiz) he2
 
 
+namespace SquareGap20
+
+/-- Bit masks for products of two consecutive residues and starts of admissible blocks. -/
+private structure Row where
+  modulus : ℕ
+  products : ℕ
+  starts : ℕ
+
+private def product20 (i : ℕ) : ℕ :=
+  let t := (i + 2) * (i + 21)
+  t * (t + 18) * (t + 34) * (t + 48) * (t + 60) * (t + 70) *
+    (t + 78) * (t + 84) * (t + 88) * (t + 90)
+
+private theorem product_eq (i : ℕ) :
+    product20 i = ∏ j ∈ Finset.range 20, (i+2+j) := by
+  simp only [product20, Finset.prod_range_succ, Finset.prod_range_zero, one_mul]
+  norm_num
+  ring
+
+private theorem product_mod (i p : ℕ) : product20 (i%p) ≡ product20 i [MOD p] := by
+  have h := Nat.mod_modEq i p
+  have ht := (h.add_right 2).mul (h.add_right 21)
+  exact ht
+    |>.mul (ht.add_right 18)
+    |>.mul (ht.add_right 34)
+    |>.mul (ht.add_right 48)
+    |>.mul (ht.add_right 60)
+    |>.mul (ht.add_right 70)
+    |>.mul (ht.add_right 78)
+    |>.mul (ht.add_right 84)
+    |>.mul (ht.add_right 88)
+    |>.mul (ht.add_right 90)
+
+private def valid (r : Row) : Bool := decide (
+  0 < r.modulus ∧ 56148 ≤ r.modulus * 2^10 ∧
+  (∀ a : Fin r.modulus, r.products.testBit ((a.val * (a.val+1)) % r.modulus) = true) ∧
+  (∀ b : Fin r.modulus, r.products.testBit (product20 b.val % r.modulus) = true →
+    r.starts.testBit b.val = true))
+
+/-- Repeat a modulus-wide mask by doubling the number of periods at each step. -/
+private def spread (p mask : ℕ) : ℕ → ℕ
+  | 0 => mask
+  | n+1 =>
+    let prev := spread p mask n
+    prev ||| (prev <<< (p * 2^n))
+
+private theorem spread_spec (p mask n i : ℕ) (hi : i < p * 2^n)
+    (hb : mask.testBit (i%p) = true) : (spread p mask n).testBit i = true := by
+  induction n generalizing i with
+  | zero =>
+    simp only [pow_zero, mul_one] at hi
+    simpa [spread, Nat.mod_eq_of_lt hi] using hb
+  | succ n ih =>
+    simp only [spread, Nat.testBit_or, Bool.or_eq_true]
+    by_cases hs : i < p * 2^n
+    · exact Or.inl (ih i hs hb)
+    · right
+      have hle : p * 2^n ≤ i := Nat.le_of_not_gt hs
+      obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le hle
+      have hj : j < p*2^n := by
+        rw [pow_succ, ← mul_assoc] at hi
+        omega
+      have hjb : mask.testBit (j % p) = true := by
+        simpa [Nat.add_mod] using hb
+      simpa [Nat.testBit_shiftLeft] using ih j hj hjb
+
+private theorem survives (r : Row) (v : valid r = true) (x i : ℕ) (hi : i < 56148)
+    (he : x*(x+1) = product20 i) : (spread r.modulus r.starts 10).testBit i = true := by
+  unfold valid at v
+  obtain ⟨hp, hs, hx, hy⟩ := of_decide_eq_true v
+  apply spread_spec _ _ _ _ (hi.trans_le hs)
+  apply hy ⟨i%r.modulus, Nat.mod_lt _ hp⟩
+  have h := hx ⟨x%r.modulus, Nat.mod_lt _ hp⟩
+  have hm := Nat.mod_modEq x r.modulus
+  have hm' : (x%r.modulus)*((x%r.modulus)+1) ≡ x*(x+1) [MOD r.modulus] := by gcongr
+  have hres : ((x%r.modulus)*((x%r.modulus)+1)) % r.modulus =
+      product20 (i%r.modulus) % r.modulus := by
+    rw [he] at hm'
+    exact hm'.trans (product_mod i r.modulus).symm
+  simpa only [hres] using h
+
+/-- For each modulus the kernel checks both masks, then intersects their periodic extensions. -/
+private def masks : List Row := [
+  ⟨241, 2016320541577261511057815350595397888355155527722402090303229870671969479, 3533693744794059327746883276514202008501802690373082849580760431890032849⟩,
+  ⟨181, 2135929942599257807844726975876668817718875106460376015, 3064990925783104239938583721036620360137431629817739923⟩,
+  ⟨281, 999973091928072901782544491478091005214731693242448915099441004536032734058976016855, 3885336883805495273289777136984524084780583178060140047902207562173000856596559010016⟩,
+  ⟨271, 2345159625680702586034687550873620073855309943205155381576719402094586425593495127, 1897136319704938603454159320243974465508714094857988957364562973311975476175175961⟩,
+  ⟨199, 584640039871575907259712622773303452221601427245709766293967, 401734287382384440836704850336637660906722380937754907560107⟩,
+  ⟨277, 195731213495481918315344753768515633051302418049471690523448542115513119857471280365, 121416740914604076738385848687198431571315385720812766853721771704059816630046098055⟩,
+  ⟨179, 300874358051608424592600241850417668575326487904377055, 383123628076877657163223293579557774796643638512047593⟩,
+  ⟨163, 10916248844194846769827384150514762776719507846501, 11692012591758932526366621537142102204974320111243⟩,
+  ⟨193, 9766529076493303659860589916951168180098997608942440484965, 6277096558415560265205016102363173962109597483828063837346⟩,
+  ⟨263, 5100242742100277221771443887282080947819701438817418004478588493064658016703325, 7410688882055474342005448591754102288885288796617999864636833975994615920288837⟩,
+  ⟨137, 81845935821653842969725545771845220799061, 174224530444021509124018282766068209540352⟩,
+  ⟨97, 101318144299900432695747260741, 158456298349786943587575131346⟩,
+  ⟨167, 15296831994618456084249754975427437934228568396261, 93536051675005668055988998895623819350686058792179⟩]
+
+private def combine : List Row → ℕ
+  | [] => 2^56148 - 1
+  | r::rs => (spread r.modulus r.starts 10) &&& combine rs
+
+private theorem surviving_bit (rs : List Row) (hv : rs.all valid = true)
+    (x i : ℕ) (hi : i < 56148) (he : x*(x+1) = product20 i) :
+    (combine rs).testBit i = true := by
+  induction rs with
+  | nil => simp only [combine, Nat.testBit_two_pow_sub_one, decide_eq_true_eq]; exact hi
+  | cons r rs ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hv
+    simp only [combine, Nat.testBit_and, Bool.and_eq_true]
+    exact ⟨survives r hv.1 x i hi he, ih hv.2⟩
+
+private theorem rows_checked : masks.all valid = true := by decide +kernel
+
+private theorem intersection_empty : combine masks = 0 := by decide +kernel
+
+theorem finite_length20 (x y : ℕ) (hy : 1 < y) (ht : y < 56150) :
+    x*(x+1) ≠ ∏ j ∈ Finset.range 20, (y+j) := by
+  intro he
+  have he' : x*(x+1) = product20 (y-2) := by
+    rw [product_eq, Nat.sub_add_cancel (show 2 ≤ y by omega)]
+    exact he
+  have h := surviving_bit masks rows_checked x (y-2) (by omega) he'
+  simp only [intersection_empty, Nat.zero_testBit, Bool.false_eq_true] at h
+
+end SquareGap20
+
+/-- Two consecutive integers never have the same product as twenty consecutive integers starting above one. -/
+theorem length20 (x y : ℕ) (hy : 1 < y) :
+    x*(x+1) ≠ ∏ j ∈ Finset.range 20, (y+j) := by
+  by_cases ht : y < 56150
+  · exact SquareGap20.finite_length20 x y hy ht
+  · exact length20_large x y (by omega)
+
 /-- For prime modulus p congruent to 2 modulo 3, a consecutive
 block beginning at 1 or 2 modulo p and ending at -1 modulo p cannot be a product of two consecutive
 integers. -/
@@ -464,9 +597,8 @@ def H1 : Prop := ∀ k : ℕ, 4 ≤ k → Odd k → ∀ x y : ℕ, 1 < x → 1 <
     x*(x+1) ≠ ∏ i ∈ Finset.range k, (y+i)
 
 /-- The even case after the explicit complete-length and Wilson exclusions. -/
-def H2 : Prop := ∀ k : ℕ, 4 ≤ k → Even k → k ∉ ({4,6,8,12,16} : Finset ℕ) →
+def H2 : Prop := ∀ k : ℕ, 4 ≤ k → Even k → k ∉ ({4,6,8,12,16,20} : Finset ℕ) →
     ∀ x y : ℕ, 1 < x → 1 < y →
-      (k = 20 → y < 56150) →
       ¬ ((k+1).Prime ∧ (k+1)%3 = 2 ∧ y ≡ 1 [MOD k+1]) →
       x*(x+1) ≠ ∏ i ∈ Finset.range k, (y+i)
 
@@ -476,26 +608,24 @@ theorem main : H1 → H2 → type_of% @OMA.S_oeis_a064224.main := by
   · by_cases hmod : (k+2).Prime ∧ (k+2)%3 = 2 ∧ y ≡ 2 [MOD k+2]
     · simpa using wilson_obstruction (k+2) x y 2 hmod.1 (by omega) hmod.2.1 (Or.inr rfl) hmod.2.2
     · exact hodd k hk ho x y hx hy hmod
-  by_cases small : k ∈ ({4,6,8,12,16} : Finset ℕ)
+  by_cases small : k ∈ ({4,6,8,12,16,20} : Finset ℕ)
   · simp only [Finset.mem_insert, Finset.mem_singleton] at small
-    rcases small with h | h | h | h | h <;> subst k
+    rcases small with h | h | h | h | h | h <;> subst k
     · exact length4 x y hx
     · exact length6 x y hy
     · exact length8 x y hy
     · exact length12 x y hy
     · exact length16 x y hy
+    · exact length20 x y hy
   by_cases hmod : (k+1).Prime ∧ (k+1)%3 = 2 ∧ y ≡ 1 [MOD k+1]
   · simpa using wilson_obstruction (k+1) x y 1 hmod.1 (by omega) hmod.2.1 (Or.inl rfl) hmod.2.2
-  by_cases h20 : k = 20 ∧ 56150 ≤ y
-  · obtain ⟨rfl, hb⟩ := h20
-    exact length20_large x y hb
-  exact heven k hk (Nat.not_odd_iff_even.mp ho) small x y hx hy (by omega) hmod
+  exact heven k hk (Nat.not_odd_iff_even.mp ho) small x y hx hy hmod
 
 /-- The remaining odd and even assertions are jointly equivalent to the original. -/
 theorem residual_iff : (type_of% @OMA.S_oeis_a064224.main) ↔ H1 ∧ H2 := by
   constructor
   · intro h
-    refine ⟨fun k hk _ x y hx hy _ => h k hk x y hx hy, fun k hk _ _ x y hx hy _ _ => h k hk x y hx hy⟩
+    refine ⟨fun k hk _ x y hx hy _ => h k hk x y hx hy, fun k hk _ _ x y hx hy _ => h k hk x y hx hy⟩
   · rintro ⟨h1,h2⟩
     exact main h1 h2
 
